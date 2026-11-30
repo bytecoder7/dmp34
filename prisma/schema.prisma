@@ -1,0 +1,120 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Status {
+  DRAFT
+  PUBLISHED
+  UNLISTED
+  REMOVED
+}
+
+// ---------------------------------------------------------------------------
+// Models
+// ---------------------------------------------------------------------------
+
+model Song {
+  id               String    @id @default(cuid())
+  slug             String    @unique
+
+  // Core metadata
+  title            String
+  artist           String
+  featuredArtists  String[]  @default([])
+  album            String?
+  category         String?
+  language         String?
+  genre            String?
+  releaseYear      Int?
+  recordLabel      String?
+  description      String?   @db.Text
+
+  // Media
+  thumbnail        String?
+  thumbnailAlt     String?
+  youtubeUrl       String?
+  youtubeEmbedId   String?
+  mp3Url           String?
+  mp4Url           String?
+  mp3Available     Boolean   @default(false)
+  mp4Available     Boolean   @default(false)
+  mp3Slug          String?   @unique
+  mp4Slug          String?   @unique
+
+  // Legal / allowlist
+  licenseInfo      String?   @db.Text
+  sourceAllowlisted Boolean  @default(false)
+
+  // SEO – MP3 page
+  seoTitleMp3      String?
+  metaDescMp3      String?   @db.Text
+  h1Mp3            String?
+  introMp3         String?   @db.Text
+
+  // SEO – MP4 page
+  seoTitleMp4      String?
+  metaDescMp4      String?   @db.Text
+  h1Mp4            String?
+  introMp4         String?   @db.Text
+
+  // Analytics
+  mp3Downloads     Int       @default(0)
+  mp4Downloads     Int       @default(0)
+  pageViews        Int       @default(0)
+
+  // Status & dates
+  status           Status    @default(DRAFT)
+  publishedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  // Relations
+  artistRef        Artist?   @relation(fields: [artistId], references: [id])
+  artistId         String?
+  categoryRef      Category? @relation(fields: [categoryId], references: [id])
+  categoryId       String?
+
+  @@index([status, publishedAt])
+  @@index([artistId])
+  @@index([categoryId])
+  @@index([language])
+  @@index([genre])
+  @@map("songs")
+}
+
+model Artist {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  bio       String?  @db.Text
+  image     String?
+  songs     Song[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("artists")
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String?  @db.Text
+  songs       Song[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("categories")
+}
