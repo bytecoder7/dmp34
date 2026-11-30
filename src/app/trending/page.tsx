@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import { TrendingUp } from 'lucide-react';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs } from '@/lib/db/mock-data';
 import { paginate, type PublicSong } from '@/lib/db/song-queries';
 import { buildSeoMeta } from '@/lib/utils/seo';
 import SongCollectionView from '@/components/content/SongCollectionView';
 
 const PER_PAGE = 24;
+export const revalidate = 300;
 
 interface PageProps {
   searchParams: { page?: string };
@@ -21,16 +22,14 @@ export const metadata: Metadata = buildSeoMeta({
 
 export default async function TrendingPage({ searchParams }: PageProps) {
   const requestedPage = Math.max(1, parseInt(searchParams.page ?? '1', 10) || 1);
-  let songs: PublicSong[];
-
-  try {
-    songs = (await prisma.song.findMany({
-      where: { status: 'PUBLISHED' },
-      orderBy: { pageViews: 'desc' },
-    })) as unknown as PublicSong[];
-  } catch {
-    songs = [...mockSongs].sort((a, b) => (b.pageViews ?? 0) - (a.pageViews ?? 0));
-  }
+  const songs = await withDbFallback(
+    async () =>
+      (await prisma.song.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: { pageViews: 'desc' },
+      })) as unknown as PublicSong[],
+    () => [...mockSongs].sort((a, b) => (b.pageViews ?? 0) - (a.pageViews ?? 0))
+  );
 
   const paged = paginate(songs, requestedPage, PER_PAGE);
 

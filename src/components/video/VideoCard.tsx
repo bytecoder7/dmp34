@@ -50,6 +50,7 @@ export default function VideoCard({
       {/* 16:9 Thumbnail */}
       <Link
         href={href}
+        prefetch={false}
         className="block relative aspect-video bg-slate-100 dark:bg-slate-800 overflow-hidden"
       >
         {item.thumbnail ? (
@@ -91,6 +92,7 @@ export default function VideoCard({
       <div className="p-3 space-y-1.5">
         <Link
           href={href}
+          prefetch={false}
           className="block font-semibold text-sm text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
         >
           {item.title}

@@ -1,7 +1,5 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'standalone',
-
   experimental: {
     serverActions: {
       allowedOrigins: ['localhost:3000'],
@@ -36,6 +34,15 @@ const nextConfig = {
 
   async headers() {
     return [
+      {
+        source: '/thumbnails/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+        ],
+      },
       {
         source: '/(.*)',
         headers: [

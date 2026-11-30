@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Search as SearchIcon, Sparkles } from 'lucide-react';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs } from '@/lib/db/mock-data';
 import { enhanceSearchQuery } from '@/lib/gemini/search-enhancer';
 import { getPublishedSongsSafe, paginate, type PublicSong } from '@/lib/db/song-queries';
@@ -95,74 +95,71 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     new Set(catalog.map((s) => s.releaseYear).filter((v): v is number => typeof v === 'number'))
   ).sort((a, b) => b - a);
 
-  let results: PublicSong[] = [];
-  let total = 0;
+  const { results, total } = await withDbFallback(
+    async () => {
+      const where: Record<string, unknown> = {
+        status: 'PUBLISHED',
+        ...(searchTerm
+          ? {
+              OR: [
+                { title: { contains: searchTerm, mode: 'insensitive' } },
+                { artist: { contains: searchTerm, mode: 'insensitive' } },
+                { album: { contains: searchTerm, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+        ...(selectedLanguages.length > 0 ? { language: { in: selectedLanguages } } : {}),
+        ...(selectedGenres.length > 0 ? { genre: { in: selectedGenres } } : {}),
+        ...(selectedYears.length > 0 ? { releaseYear: { in: selectedYears } } : {}),
+      };
 
-  try {
-    const where: Record<string, unknown> = {
-      status: 'PUBLISHED',
-      ...(searchTerm
-        ? {
-            OR: [
-              { title: { contains: searchTerm, mode: 'insensitive' } },
-              { artist: { contains: searchTerm, mode: 'insensitive' } },
-              { album: { contains: searchTerm, mode: 'insensitive' } },
-            ],
-          }
-        : {}),
-      ...(selectedLanguages.length > 0 ? { language: { in: selectedLanguages } } : {}),
-      ...(selectedGenres.length > 0 ? { genre: { in: selectedGenres } } : {}),
-      ...(selectedYears.length > 0 ? { releaseYear: { in: selectedYears } } : {}),
-    };
+      const [rows, count] = await Promise.all([
+        prisma.song.findMany({
+          where,
+          orderBy: { pageViews: 'desc' },
+          skip: (requestedPage - 1) * PER_PAGE,
+          take: PER_PAGE,
+        }),
+        prisma.song.count({ where }),
+      ]);
 
-    const [rows, count] = await Promise.all([
-      prisma.song.findMany({
-        where,
-        orderBy: { pageViews: 'desc' },
-        skip: (requestedPage - 1) * PER_PAGE,
-        take: PER_PAGE,
-      }),
-      prisma.song.count({ where }),
-    ]);
+      return { results: rows as unknown as PublicSong[], total: count };
+    },
+    () => {
+      const lower = searchTerm.toLowerCase();
+      const filtered = mockSongs.filter((s) => {
+        if (lower) {
+          const matchesText =
+            s.title.toLowerCase().includes(lower) ||
+            s.artist.toLowerCase().includes(lower) ||
+            (s.album && s.album.toLowerCase().includes(lower));
+          if (!matchesText) return false;
+        }
+        if (
+          selectedLanguages.length > 0 &&
+          (!s.language || !selectedLanguages.some((l) => l.toLowerCase() === s.language!.toLowerCase()))
+        ) {
+          return false;
+        }
+        if (
+          selectedGenres.length > 0 &&
+          (!s.genre || !selectedGenres.some((g) => g.toLowerCase() === s.genre!.toLowerCase()))
+        ) {
+          return false;
+        }
+        if (
+          selectedYears.length > 0 &&
+          (!s.releaseYear || !selectedYears.includes(s.releaseYear))
+        ) {
+          return false;
+        }
+        return true;
+      });
 
-    results = rows as unknown as PublicSong[];
-    total = count;
-  } catch {
-    // Fallback to mockSongs
-    const lower = searchTerm.toLowerCase();
-    const filtered = mockSongs.filter((s) => {
-      if (lower) {
-        const matchesText =
-          s.title.toLowerCase().includes(lower) ||
-          s.artist.toLowerCase().includes(lower) ||
-          (s.album && s.album.toLowerCase().includes(lower));
-        if (!matchesText) return false;
-      }
-      if (
-        selectedLanguages.length > 0 &&
-        (!s.language || !selectedLanguages.some((l) => l.toLowerCase() === s.language!.toLowerCase()))
-      ) {
-        return false;
-      }
-      if (
-        selectedGenres.length > 0 &&
-        (!s.genre || !selectedGenres.some((g) => g.toLowerCase() === s.genre!.toLowerCase()))
-      ) {
-        return false;
-      }
-      if (
-        selectedYears.length > 0 &&
-        (!s.releaseYear || !selectedYears.includes(s.releaseYear))
-      ) {
-        return false;
-      }
-      return true;
-    });
-
-    const paged = paginate(filtered, requestedPage, PER_PAGE);
-    results = paged.items;
-    total = paged.total;
-  }
+      const paged = paginate(filtered, requestedPage, PER_PAGE);
+      return { results: paged.items, total: paged.total };
+    }
+  );
 
   const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
   const safePage = Math.min(requestedPage, totalPages);

@@ -13,6 +13,7 @@ export interface SongCardData {
   thumbnailAlt?: string | null;
   mp3Available?: boolean;
   mp4Available?: boolean;
+  youtubeEmbedId?: string | null;
   mp3Slug?: string | null;
   mp4Slug?: string | null;
   mp3Downloads?: number;
@@ -52,6 +53,7 @@ export default function SongCard({ song, className, priority = false }: SongCard
       {/* Thumbnail */}
       <Link
         href={primaryHref}
+        prefetch={false}
         className="block relative aspect-square bg-slate-100 dark:bg-slate-800 overflow-hidden"
       >
         {song.thumbnail ? (
@@ -86,6 +88,7 @@ export default function SongCard({ song, className, priority = false }: SongCard
       <div className="p-3 space-y-1.5">
         <Link
           href={primaryHref}
+          prefetch={false}
           className="block font-semibold text-sm text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
         >
           {song.title}
@@ -101,7 +104,7 @@ export default function SongCard({ song, className, priority = false }: SongCard
             </Badge>
           )}
           {song.mp3Available && song.mp3Slug && (
-            <Link href={`/song/${song.mp3Slug}`}>
+            <Link href={`/song/${song.mp3Slug}`} prefetch={false}>
               <Badge
                 variant="success"
                 size="xs"
@@ -112,13 +115,24 @@ export default function SongCard({ song, className, priority = false }: SongCard
             </Link>
           )}
           {song.mp4Available && song.mp4Slug && (
-            <Link href={`/video/${song.mp4Slug}`}>
+            <Link href={`/video/${song.mp4Slug}`} prefetch={false}>
               <Badge
                 variant="secondary"
                 size="xs"
                 className="cursor-pointer hover:opacity-80 transition-opacity"
               >
                 MP4
+              </Badge>
+            </Link>
+          )}
+          {!song.mp3Available && !song.mp4Available && song.youtubeEmbedId && song.mp4Slug && (
+            <Link href={`/video/${song.mp4Slug}`} prefetch={false}>
+              <Badge
+                variant="warning"
+                size="xs"
+                className="cursor-pointer hover:opacity-80 transition-opacity"
+              >
+                Stream
               </Badge>
             </Link>
           )}

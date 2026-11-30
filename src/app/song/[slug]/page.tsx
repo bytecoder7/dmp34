@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Music2, Tv, ArrowRight, Share2 } from 'lucide-react';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs } from '@/lib/db/mock-data';
 import {
   getSongByMp3Slug,
@@ -12,6 +11,7 @@ import {
 } from '@/lib/db/song-queries';
 import { slugify } from '@/lib/utils/slug';
 import { buildSongMetadata } from '@/lib/utils/seo';
+import SafeImage from '@/components/ui/SafeImage';
 import Breadcrumb from '@/components/layout/Breadcrumb';
 import StructuredData from '@/components/seo/StructuredData';
 import SongGrid from '@/components/song/SongGrid';
@@ -35,19 +35,21 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export async function generateStaticParams() {
-  try {
-    const songs = await prisma.song.findMany({
-      where: { status: 'PUBLISHED', mp3Available: true },
-      select: { mp3Slug: true },
-    });
-    return songs
-      .filter((s): s is { mp3Slug: string } => Boolean(s.mp3Slug))
-      .map((s) => ({ slug: s.mp3Slug }));
-  } catch {
-    return mockSongs
-      .filter((s) => s.mp3Available && s.mp3Slug)
-      .map((s) => ({ slug: s.mp3Slug! }));
-  }
+  return withDbFallback(
+    async () => {
+      const songs = await prisma.song.findMany({
+        where: { status: 'PUBLISHED', mp3Available: true },
+        select: { mp3Slug: true },
+      });
+      return songs
+        .filter((s): s is { mp3Slug: string } => Boolean(s.mp3Slug))
+        .map((s) => ({ slug: s.mp3Slug }));
+    },
+    () =>
+      mockSongs
+        .filter((s) => s.mp3Slug)
+        .map((s) => ({ slug: s.mp3Slug }))
+  );
 }
 
 export default async function SongDetailPage({ params }: PageProps) {
@@ -121,13 +123,18 @@ export default async function SongDetailPage({ params }: PageProps) {
             {/* Thumbnail */}
             <div className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-lg border border-border bg-muted">
               {song.thumbnail ? (
-                <Image
+                <SafeImage
                   src={song.thumbnail}
                   alt={song.thumbnailAlt ?? `${song.title} by ${song.artist}`}
                   fill
                   className="object-cover"
                   priority
                   sizes="(max-width: 768px) 100vw, 66vw"
+                  fallback={
+                    <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-indigo-500/20 to-violet-500/20">
+                      <Music2 className="w-16 h-16 text-indigo-500" />
+                    </div>
+                  }
                 />
               ) : (
                 <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-indigo-500/20 to-violet-500/20">
@@ -197,8 +204,23 @@ export default async function SongDetailPage({ params }: PageProps) {
                 size="lg"
               />
             ) : (
-              <div className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-                MP3 download is currently unavailable for this track.
+              <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-sm text-foreground">
+                  <p className="font-semibold">Authorized MP3 File Not Linked Yet</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    YouTube links cannot be converted to direct downloads. {song.youtubeEmbedId ? 'Watch the official video stream instead or attach an authorized CDN MP3 URL in Admin.' : 'Attach an authorized CDN MP3 URL in Admin to enable downloads.'}
+                  </p>
+                </div>
+                {song.youtubeEmbedId && song.mp4Slug && (
+                  <Link
+                    href={`/video/${song.mp4Slug}`}
+                    prefetch={false}
+                    className="inline-flex items-center gap-1.5 shrink-0 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors"
+                  >
+                    <Tv className="w-3.5 h-3.5" />
+                    Watch Official Video
+                  </Link>
+                )}
               </div>
             )}
 

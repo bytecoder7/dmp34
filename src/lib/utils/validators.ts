@@ -7,13 +7,24 @@
 // CDN Allowlist Validator
 // ---------------------------------------------------------------------------
 
+const DEFAULT_ALLOWED_CDN_HOSTS = [
+  "cdn.melodx.com",
+  "media.melodx.com",
+  "upload.wikimedia.org",
+  "interactive-examples.mdn.mozilla.net",
+  "www.soundhelix.com",
+];
+
 /**
  * Parse ALLOWED_CDN_HOSTS env var into a Set of lowercase hostnames.
- * Falls back to an empty set so the validator is safe even if the env var
- * is not set (all CDN URLs will be rejected – fail-closed).
+ * Falls back to verified built-in authorized hosts when env var is omitted
+ * so fresh deployments still allow CC0 demo media while rejecting arbitrary URLs.
  */
 function getAllowedHosts(): Set<string> {
-  const raw = process.env.ALLOWED_CDN_HOSTS ?? "";
+  const raw = process.env.ALLOWED_CDN_HOSTS?.trim() ?? "";
+  if (!raw) {
+    return new Set(DEFAULT_ALLOWED_CDN_HOSTS);
+  }
   const hosts = raw
     .split(",")
     .map((h) => h.trim().toLowerCase())

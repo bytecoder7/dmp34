@@ -30,49 +30,49 @@ const artistsData = [
     name: "Sukha",
     slug: "sukha",
     bio: "Sukha is a rising Punjabi singer and songwriter known for modern Punjabi pop anthems and melodic street-pop releases.",
-    image: "https://i.ytimg.com/vi/i9ZBe2jMj8E/hqdefault.jpg",
+    image: "/thumbnails/artists/sukha.webp",
   },
   {
     name: "Arijit Singh",
     slug: "arijit-singh",
     bio: "Arijit Singh is one of India's most celebrated playback singers, known for his soulful voice and emotional depth.",
-    image: "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=400",
+    image: "/thumbnails/artists/arijit-singh.webp",
   },
   {
     name: "Diljit Dosanjh",
     slug: "diljit-dosanjh",
     bio: "Diljit Dosanjh is a Punjabi-Canadian singer, actor, and television personality known for energetic Punjabi pop.",
-    image: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400",
+    image: "/thumbnails/artists/diljit-dosanjh.webp",
   },
   {
     name: "Shreya Ghoshal",
     slug: "shreya-ghoshal",
     bio: "Shreya Ghoshal is an Indian playback singer widely considered one of the greatest singers in Indian film music.",
-    image: "https://images.unsplash.com/photo-1516280440614-37939bbacd81?w=400",
+    image: "/thumbnails/artists/shreya-ghoshal.webp",
   },
   {
     name: "AP Dhillon",
     slug: "ap-dhillon",
     bio: "AP Dhillon is a Punjabi-Canadian singer who blends R&B with Punjabi music, gaining worldwide acclaim.",
-    image: "https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=400",
+    image: "/thumbnails/artists/ap-dhillon.webp",
   },
   {
     name: "Jubin Nautiyal",
     slug: "jubin-nautiyal",
     bio: "Jubin Nautiyal is a popular Bollywood playback singer known for his melodious voice.",
-    image: "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=400",
+    image: "/thumbnails/artists/jubin-nautiyal.webp",
   },
   {
     name: "Harbhajan Mann",
     slug: "harbhajan-mann",
     bio: "Harbhajan Mann is a legendary Punjabi singer and actor celebrated for timeless Punjabi folk-pop classics.",
-    image: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=400",
+    image: "/thumbnails/artists/harbhajan-mann.webp",
   },
   {
     name: "Tulsi Kumar",
     slug: "tulsi-kumar",
     bio: "Tulsi Kumar is a chart-topping Indian playback singer known for romantic Bollywood and pop duets.",
-    image: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=400",
+    image: "/thumbnails/artists/tulsi-kumar.webp",
   },
 ];
 
@@ -347,7 +347,7 @@ async function main() {
     const artistSlug = slugify(s.artistName);
     const mp3Slug = `${slug}-by-${artistSlug}-mp3`;
     const mp4Slug = `${slug}-by-${artistSlug}-mp4`;
-    const thumbnail = `https://i.ytimg.com/vi/${s.youtubeEmbedId}/maxresdefault.jpg`;
+    const thumbnail = `/thumbnails/songs/${slug === 'wang' ? 'wang-by-sukha' : slug}.webp`;
     const youtubeUrl = `https://www.youtube.com/watch?v=${s.youtubeEmbedId}`;
     const hasAuthorized = s.authorizedDownload !== false;
     const mp3Url = hasAuthorized ? `https://cdn.melodx.com/audio/${slug}-${artistSlug}.mp3` : null;

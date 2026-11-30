@@ -84,34 +84,34 @@ async function fetchSitemapData(): Promise<{
   categories: SitemapSlugItem[];
   artists: SitemapSlugItem[];
 }> {
-  try {
-    const { prisma } = await import('@/lib/db/prisma');
+  const { prisma, withDbFallback } = await import('@/lib/db/prisma');
+  return withDbFallback(
+    async () => {
+      const [songs, categories, artists] = await Promise.all([
+        prisma.song.findMany({
+          where: { status: 'PUBLISHED' },
+          select: {
+            mp3Slug: true,
+            mp4Slug: true,
+            mp3Available: true,
+            mp4Available: true,
+            mp3Url: true,
+            mp4Url: true,
+            album: true,
+            updatedAt: true,
+          },
+        }),
+        prisma.category.findMany({
+          select: { slug: true, updatedAt: true },
+        }),
+        prisma.artist.findMany({
+          select: { slug: true, updatedAt: true },
+        }),
+      ]);
 
-    const [songs, categories, artists] = await Promise.all([
-      prisma.song.findMany({
-        where: { status: 'PUBLISHED' },
-        select: {
-          mp3Slug: true,
-          mp4Slug: true,
-          mp3Available: true,
-          mp4Available: true,
-          mp3Url: true,
-          mp4Url: true,
-          album: true,
-          updatedAt: true,
-        },
-      }),
-      prisma.category.findMany({
-        select: { slug: true, updatedAt: true },
-      }),
-      prisma.artist.findMany({
-        select: { slug: true, updatedAt: true },
-      }),
-    ]);
-
-    return { songs, categories, artists };
-  } catch {
-    return {
+      return { songs, categories, artists };
+    },
+    () => ({
       songs: mockSongs.map((s) => ({
         mp3Slug: s.mp3Slug,
         mp4Slug: s.mp4Slug,
@@ -124,8 +124,8 @@ async function fetchSitemapData(): Promise<{
       })),
       categories: mockCategories.map((c) => ({ slug: c.slug, updatedAt: c.updatedAt })),
       artists: mockArtists.map((a) => ({ slug: a.slug, updatedAt: a.updatedAt })),
-    };
-  }
+    })
+  );
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {

@@ -16,21 +16,17 @@ import {
   Mic2,
   Music2,
 } from 'lucide-react';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs, mockCategories, mockArtists } from '@/lib/db/mock-data';
 import { slugify } from '@/lib/utils/slug';
-import Image from 'next/image';
+import SafeImage from '@/components/ui/SafeImage';
 import SearchBar from '@/components/ui/SearchBar';
 import SongGrid from '@/components/song/SongGrid';
 import VideoCard from '@/components/video/VideoCard';
 import { SkeletonCardGrid, SkeletonVideoGrid } from '@/components/ui/SkeletonCard';
 import StructuredData from '@/components/seo/StructuredData';
 
-export const revalidate = 60;
-
-// ---------------------------------------------------------------------------
-// Shared Section Header
-// ---------------------------------------------------------------------------
+export const revalidate = 300;
 
 interface SectionHeaderProps {
   title: string;
@@ -68,6 +64,7 @@ function SectionHeader({
       {viewAllHref && (
         <Link
           href={viewAllHref}
+          prefetch={false}
           className="inline-flex items-center gap-1 text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 shrink-0 group"
         >
           <span>{viewAllLabel}</span>
@@ -78,74 +75,69 @@ function SectionHeader({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Async Data Sections (Prisma with Mock Fallback)
-// ---------------------------------------------------------------------------
-
 async function TrendingSongsSection() {
-  let songs;
-  try {
-    songs = await prisma.song.findMany({
-      where: { status: 'PUBLISHED' },
-      orderBy: { pageViews: 'desc' },
-      take: 10,
-    });
-  } catch {
-    songs = [...mockSongs].sort((a, b) => b.pageViews - a.pageViews).slice(0, 10);
-  }
+  const songs = await withDbFallback(
+    () =>
+      prisma.song.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: { pageViews: 'desc' },
+        take: 10,
+      }),
+    () => [...mockSongs].sort((a, b) => b.pageViews - a.pageViews).slice(0, 10)
+  );
 
-  return <SongGrid songs={songs} priorityCount={5} />;
+  return <SongGrid songs={songs} priorityCount={4} />;
 }
 
 async function LatestSongsSection() {
-  let songs;
-  try {
-    songs = await prisma.song.findMany({
-      where: { status: 'PUBLISHED' },
-      orderBy: { publishedAt: 'desc' },
-      take: 10,
-    });
-  } catch {
-    songs = [...mockSongs]
-      .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
-      .slice(0, 10);
-  }
+  const songs = await withDbFallback(
+    () =>
+      prisma.song.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: { publishedAt: 'desc' },
+        take: 10,
+      }),
+    () =>
+      [...mockSongs]
+        .sort((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())
+        .slice(0, 10)
+  );
 
   return <SongGrid songs={songs} priorityCount={0} />;
 }
 
 async function PopularMp3Section() {
-  let songs;
-  try {
-    songs = await prisma.song.findMany({
-      where: { status: 'PUBLISHED', mp3Available: true },
-      orderBy: { mp3Downloads: 'desc' },
-      take: 8,
-    });
-  } catch {
-    songs = [...mockSongs]
-      .filter((s) => s.mp3Available)
-      .sort((a, b) => b.mp3Downloads - a.mp3Downloads)
-      .slice(0, 8);
-  }
+  const songs = await withDbFallback(
+    () =>
+      prisma.song.findMany({
+        where: { status: 'PUBLISHED', mp3Available: true },
+        orderBy: { mp3Downloads: 'desc' },
+        take: 8,
+      }),
+    () =>
+      [...mockSongs]
+        .filter((s) => s.mp3Available)
+        .sort((a, b) => b.mp3Downloads - a.mp3Downloads)
+        .slice(0, 8)
+  );
 
   return <SongGrid songs={songs} className="lg:grid-cols-4" priorityCount={0} />;
 }
 
 async function PopularVideosSection() {
-  let videos;
-  try {
-    videos = await prisma.song.findMany({
-      where: { status: 'PUBLISHED', mp4Available: true },
-      orderBy: { mp4Downloads: 'desc' },
-      take: 8,
-    });
-  } catch {
-    videos = [...mockSongs]
-      .filter((s) => s.mp4Available)
-      .sort((a, b) => b.mp4Downloads - a.mp4Downloads)
-      .slice(0, 8);
-  }
+  const videos = await withDbFallback(
+    () =>
+      prisma.song.findMany({
+        where: { status: 'PUBLISHED', mp4Available: true },
+        orderBy: { mp4Downloads: 'desc' },
+        take: 8,
+      }),
+    () =>
+      [...mockSongs]
+        .filter((s) => s.mp4Available)
+        .sort((a, b) => b.mp4Downloads - a.mp4Downloads)
+        .slice(0, 8)
+  );
 
   if (!videos || videos.length === 0) {
     return (
@@ -200,15 +192,14 @@ const categoryVisuals: Record<string, { icon: React.ReactNode; gradient: string 
 };
 
 async function CategoriesSection() {
-  let categories;
-  try {
-    categories = await prisma.category.findMany({
-      orderBy: { name: 'asc' },
-      take: 12,
-    });
-  } catch {
-    categories = mockCategories;
-  }
+  const categories = await withDbFallback(
+    () =>
+      prisma.category.findMany({
+        orderBy: { name: 'asc' },
+        take: 12,
+      }),
+    () => mockCategories
+  );
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
@@ -222,6 +213,7 @@ async function CategoriesSection() {
           <Link
             key={cat.id}
             href={`/category/${cat.slug}`}
+            prefetch={false}
             className="group flex items-center gap-3.5 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-400 dark:hover:border-indigo-500 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
           >
             <div
@@ -247,44 +239,45 @@ async function CategoriesSection() {
 }
 
 async function RecentlyAddedSection() {
-  let songs;
-  try {
-    songs = await prisma.song.findMany({
-      where: { status: 'PUBLISHED' },
-      orderBy: { createdAt: 'desc' },
-      take: 6,
-    });
-  } catch {
-    songs = [...mockSongs]
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, 6);
-  }
+  const songs = await withDbFallback(
+    () =>
+      prisma.song.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: { createdAt: 'desc' },
+        take: 6,
+      }),
+    () =>
+      [...mockSongs]
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, 6)
+  );
 
   return <SongGrid songs={songs} className="lg:grid-cols-3 xl:grid-cols-6" priorityCount={0} />;
 }
 
 async function MostDownloadedSection() {
-  let songs;
-  try {
-    const candidates = await prisma.song.findMany({
-      where: { status: 'PUBLISHED' },
-      orderBy: [{ mp3Downloads: 'desc' }, { mp4Downloads: 'desc' }],
-      take: 24,
-    });
-    songs = [...candidates]
-      .sort(
-        (a, b) =>
-          b.mp3Downloads + b.mp4Downloads - (a.mp3Downloads + a.mp4Downloads)
-      )
-      .slice(0, 6);
-  } catch {
-    songs = [...mockSongs]
-      .sort(
-        (a, b) =>
-          b.mp3Downloads + b.mp4Downloads - (a.mp3Downloads + a.mp4Downloads)
-      )
-      .slice(0, 6);
-  }
+  const songs = await withDbFallback(
+    async () => {
+      const candidates = await prisma.song.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: [{ mp3Downloads: 'desc' }, { mp4Downloads: 'desc' }],
+        take: 24,
+      });
+      return [...candidates]
+        .sort(
+          (a, b) =>
+            b.mp3Downloads + b.mp4Downloads - (a.mp3Downloads + a.mp4Downloads)
+        )
+        .slice(0, 6);
+    },
+    () =>
+      [...mockSongs]
+        .sort(
+          (a, b) =>
+            b.mp3Downloads + b.mp4Downloads - (a.mp3Downloads + a.mp4Downloads)
+        )
+        .slice(0, 6)
+  );
 
   return <SongGrid songs={songs} className="lg:grid-cols-3 xl:grid-cols-6" priorityCount={0} />;
 }
@@ -303,32 +296,37 @@ function SkeletonCategoryGrid() {
 }
 
 async function FeaturedArtistsSection() {
-  let artists;
-  try {
-    artists = await prisma.artist.findMany({
-      orderBy: { name: 'asc' },
-      take: 7,
-    });
-  } catch {
-    artists = mockArtists.slice(0, 7);
-  }
+  const artists = await withDbFallback(
+    () =>
+      prisma.artist.findMany({
+        orderBy: { name: 'asc' },
+        take: 8,
+      }),
+    () => mockArtists.slice(0, 8)
+  );
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-4">
+    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4">
       {artists.map((artist) => (
         <Link
           key={artist.id}
           href={`/artist/${artist.slug}`}
+          prefetch={false}
           className="group flex flex-col items-center text-center p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-400 dark:hover:border-indigo-500 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
         >
           <div className="relative w-20 h-20 rounded-full overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mb-3">
             {artist.image ? (
-              <Image
+              <SafeImage
                 src={artist.image}
                 alt={artist.name}
                 fill
                 sizes="80px"
                 className="object-cover transition-transform duration-300 group-hover:scale-105"
+                fallback={
+                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-indigo-500/20 to-violet-500/20">
+                    <Mic2 className="w-7 h-7 text-indigo-500" />
+                  </div>
+                }
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-indigo-500/20 to-violet-500/20">
@@ -354,22 +352,22 @@ async function RelatedAlbumsSection() {
     year: number | null;
   }
 
-  let songs;
-  try {
-    songs = await prisma.song.findMany({
-      where: { status: 'PUBLISHED', album: { not: null } },
-      orderBy: { pageViews: 'desc' },
-      take: 30,
-      select: { album: true, artist: true, thumbnail: true, releaseYear: true },
-    });
-  } catch {
-    songs = mockSongs.map((s) => ({
-      album: s.album,
-      artist: s.artist,
-      thumbnail: s.thumbnail,
-      releaseYear: s.releaseYear,
-    }));
-  }
+  const songs = await withDbFallback(
+    () =>
+      prisma.song.findMany({
+        where: { status: 'PUBLISHED', album: { not: null } },
+        orderBy: { pageViews: 'desc' },
+        take: 30,
+        select: { album: true, artist: true, thumbnail: true, releaseYear: true },
+      }),
+    () =>
+      mockSongs.map((s) => ({
+        album: s.album,
+        artist: s.artist,
+        thumbnail: s.thumbnail,
+        releaseYear: s.releaseYear,
+      }))
+  );
 
   const albumMap = new Map<string, AlbumItem>();
   for (const s of songs) {
@@ -395,16 +393,22 @@ async function RelatedAlbumsSection() {
         <Link
           key={album.slug}
           href={`/album/${album.slug}`}
+          prefetch={false}
           className="group rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
         >
           <div className="relative aspect-square bg-slate-100 dark:bg-slate-800 overflow-hidden">
             {album.cover ? (
-              <Image
+              <SafeImage
                 src={album.cover}
                 alt={album.name}
                 fill
                 sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 16vw"
                 className="object-cover transition-transform duration-300 group-hover:scale-105"
+                fallback={
+                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-indigo-500/20 to-violet-500/20">
+                    <Disc3 className="w-9 h-9 text-indigo-500" />
+                  </div>
+                }
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-indigo-500/20 to-violet-500/20">
@@ -427,21 +431,13 @@ async function RelatedAlbumsSection() {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Quick hero search tags
-// ---------------------------------------------------------------------------
-
 const quickSearches = [
-  { label: 'Punjabi Songs', href: '/category/punjabi' },
+  { label: 'Free CC0 Downloads', href: '/popular' },
+  { label: 'Punjabi Pop', href: '/category/punjabi-pop' },
   { label: 'Bollywood Hits', href: '/category/bollywood' },
   { label: 'Arijit Singh', href: '/artist/arijit-singh' },
-  { label: 'AP Dhillon', href: '/artist/ap-dhillon' },
-  { label: 'Diljit Dosanjh', href: '/artist/diljit-dosanjh' },
+  { label: 'Sukha', href: '/artist/sukha' },
 ];
-
-// ---------------------------------------------------------------------------
-// Homepage Component
-// ---------------------------------------------------------------------------
 
 export default function HomePage() {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://melodx.com';
@@ -453,7 +449,6 @@ export default function HomePage() {
 
       {/* 1. Hero Search Section */}
       <section className="relative overflow-hidden border-b border-slate-200/80 dark:border-slate-800/80 bg-gradient-to-br from-indigo-50 via-white to-violet-50 dark:from-slate-950 dark:via-indigo-950/30 dark:to-violet-950/30">
-        {/* Decorative ambient glow */}
         <div className="absolute inset-0 pointer-events-none overflow-hidden">
           <div className="absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-indigo-500/10 blur-3xl" />
           <div className="absolute -bottom-24 right-1/4 w-96 h-96 rounded-full bg-violet-500/10 blur-3xl" />
@@ -471,11 +466,10 @@ export default function HomePage() {
           </h1>
 
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-2xl mx-auto mb-8">
-            Stream and download the latest Punjabi, Hindi, and Bollywood songs in crisp MP3
-            audio and full HD MP4 music videos.
+            Stream and download the latest Punjabi, Hindi, Bollywood &amp; Creative Commons songs in crisp MP3
+            audio and HD MP4 music videos.
           </p>
 
-          {/* Large centered Hero Search Bar */}
           <div className="max-w-2xl mx-auto">
             <SearchBar
               placeholder="Search songs, artists, albums..."
@@ -483,13 +477,13 @@ export default function HomePage() {
             />
           </div>
 
-          {/* Quick search suggestions */}
           <div className="flex flex-wrap items-center justify-center gap-2 mt-6">
             <span className="text-xs text-slate-500 dark:text-slate-400">Popular:</span>
             {quickSearches.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={false}
                 className="px-3 py-1 rounded-full text-xs font-medium bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
               >
                 {item.label}
@@ -500,7 +494,6 @@ export default function HomePage() {
       </section>
 
       <div className="container mx-auto px-4 max-w-7xl py-10 space-y-14">
-        {/* 2. Trending Songs (10 items) */}
         <section>
           <SectionHeader
             title="Trending Songs"
@@ -513,7 +506,6 @@ export default function HomePage() {
           </Suspense>
         </section>
 
-        {/* 3. Latest Songs (10 items) */}
         <section>
           <SectionHeader
             title="Latest Songs"
@@ -526,11 +518,10 @@ export default function HomePage() {
           </Suspense>
         </section>
 
-        {/* 4. Popular MP3 Downloads (8 items) */}
         <section>
           <SectionHeader
             title="Popular MP3 Downloads"
-            subtitle="High-bitrate 320kbps audio tracks"
+            subtitle="Authorized MP3 tracks ready for instant download"
             icon={<Music className="w-5 h-5" />}
             viewAllHref="/popular"
           />
@@ -539,11 +530,10 @@ export default function HomePage() {
           </Suspense>
         </section>
 
-        {/* 5. Popular Video Downloads (8 items) */}
         <section>
           <SectionHeader
             title="Popular Video Downloads"
-            subtitle="Full HD 1080p MP4 music videos"
+            subtitle="HD MP4 music videos ready for instant download"
             icon={<Video className="w-5 h-5" />}
             viewAllHref="/popular"
           />
@@ -552,7 +542,6 @@ export default function HomePage() {
           </Suspense>
         </section>
 
-        {/* 6. Music Categories */}
         <section id="categories" className="scroll-mt-20">
           <SectionHeader
             title="Music Categories"
@@ -566,7 +555,6 @@ export default function HomePage() {
           </Suspense>
         </section>
 
-        {/* 7. Recently Added (6 items) */}
         <section>
           <SectionHeader
             title="Recently Added"
@@ -579,7 +567,6 @@ export default function HomePage() {
           </Suspense>
         </section>
 
-        {/* 8. Most Downloaded (6 items) */}
         <section>
           <SectionHeader
             title="Most Downloaded"
@@ -592,11 +579,10 @@ export default function HomePage() {
           </Suspense>
         </section>
 
-        {/* 9. Featured Artists */}
         <section>
           <SectionHeader
             title="Featured Artists"
-            subtitle="Explore discographies by top Punjabi & Hindi singers"
+            subtitle="Explore discographies by top singers & composers"
             icon={<Mic2 className="w-5 h-5" />}
             viewAllHref="/search"
             viewAllLabel="Browse All"
@@ -606,7 +592,6 @@ export default function HomePage() {
           </Suspense>
         </section>
 
-        {/* 10. Related Albums */}
         <section>
           <SectionHeader
             title="Related Albums"

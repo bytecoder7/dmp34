@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import { Clock } from 'lucide-react';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs } from '@/lib/db/mock-data';
 import { paginate, toEpochMs, type PublicSong } from '@/lib/db/song-queries';
 import { buildSeoMeta } from '@/lib/utils/seo';
 import SongCollectionView from '@/components/content/SongCollectionView';
 
 const PER_PAGE = 24;
+export const revalidate = 300;
 
 interface PageProps {
   searchParams: { page?: string };
@@ -21,19 +22,18 @@ export const metadata: Metadata = buildSeoMeta({
 
 export default async function LatestPage({ searchParams }: PageProps) {
   const requestedPage = Math.max(1, parseInt(searchParams.page ?? '1', 10) || 1);
-  let songs: PublicSong[];
-
-  try {
-    songs = (await prisma.song.findMany({
-      where: { status: 'PUBLISHED' },
-      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
-    })) as unknown as PublicSong[];
-  } catch {
-    songs = [...mockSongs].sort(
-      (a, b) =>
-        toEpochMs(b.publishedAt ?? b.createdAt) - toEpochMs(a.publishedAt ?? a.createdAt)
-    );
-  }
+  const songs = await withDbFallback(
+    async () =>
+      (await prisma.song.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
+      })) as unknown as PublicSong[],
+    () =>
+      [...mockSongs].sort(
+        (a, b) =>
+          toEpochMs(b.publishedAt ?? b.createdAt) - toEpochMs(a.publishedAt ?? a.createdAt)
+      )
+  );
 
   const paged = paginate(songs, requestedPage, PER_PAGE);
 

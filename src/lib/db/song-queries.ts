@@ -1,4 +1,5 @@
-import { prisma } from '@/lib/db/prisma';
+import { cache } from 'react';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs } from '@/lib/db/mock-data';
 import { slugify } from '@/lib/utils/slug';
 import { rankRelatedSongs } from '@/lib/gemini/recommender';
@@ -17,41 +18,42 @@ export function toIsoString(value?: Date | string | null): string | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
-export async function getPublishedSongsSafe(): Promise<PublicSong[]> {
-  try {
-    const rows = await prisma.song.findMany({
-      where: { status: 'PUBLISHED' },
-      orderBy: { publishedAt: 'desc' },
-    });
-    return rows as unknown as PublicSong[];
-  } catch {
-    return mockSongs.filter((s) => !s.status || s.status === 'PUBLISHED');
-  }
-}
+export const getPublishedSongsSafe = cache(async (): Promise<PublicSong[]> => {
+  return withDbFallback(
+    async () => {
+      const rows = await prisma.song.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: { publishedAt: 'desc' },
+      });
+      return rows as unknown as PublicSong[];
+    },
+    () => mockSongs.filter((s) => !s.status || s.status === 'PUBLISHED')
+  );
+});
 
-export async function getSongByMp3Slug(slug: string): Promise<PublicSong | null> {
-  try {
-    const song = await prisma.song.findFirst({
-      where: { mp3Slug: slug, status: 'PUBLISHED' },
-    });
-    if (song) return song as unknown as PublicSong;
-  } catch {
-    // Fallback to mock data below
-  }
-  return mockSongs.find((s) => s.mp3Slug === slug) ?? null;
-}
+export const getSongByMp3Slug = cache(async (slug: string): Promise<PublicSong | null> => {
+  return withDbFallback(
+    async () => {
+      const song = await prisma.song.findFirst({
+        where: { mp3Slug: slug, status: 'PUBLISHED' },
+      });
+      return (song as unknown as PublicSong) ?? null;
+    },
+    () => mockSongs.find((s) => s.mp3Slug === slug) ?? null
+  );
+});
 
-export async function getSongByMp4Slug(slug: string): Promise<PublicSong | null> {
-  try {
-    const song = await prisma.song.findFirst({
-      where: { mp4Slug: slug, status: 'PUBLISHED' },
-    });
-    if (song) return song as unknown as PublicSong;
-  } catch {
-    // Fallback to mock data below
-  }
-  return mockSongs.find((s) => s.mp4Slug === slug) ?? null;
-}
+export const getSongByMp4Slug = cache(async (slug: string): Promise<PublicSong | null> => {
+  return withDbFallback(
+    async () => {
+      const song = await prisma.song.findFirst({
+        where: { mp4Slug: slug, status: 'PUBLISHED' },
+      });
+      return (song as unknown as PublicSong) ?? null;
+    },
+    () => mockSongs.find((s) => s.mp4Slug === slug) ?? null
+  );
+});
 
 async function applyGeminiRanking(
   excludeId: string,
@@ -60,7 +62,7 @@ async function applyGeminiRanking(
   candidates: PublicSong[],
   limit: number
 ): Promise<PublicSong[]> {
-  if (!process.env.GEMINI_API_KEY || candidates.length <= 1) {
+  if (!process.env.GEMINI_API_KEY?.trim() || candidates.length <= 1) {
     return candidates.slice(0, limit);
   }
 
@@ -83,7 +85,7 @@ async function applyGeminiRanking(
       releaseYear: s.releaseYear ?? undefined,
     }));
 
-    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 800));
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 500));
     const ranked = await Promise.race([rankRelatedSongs(currentSong, metas), timeout]);
 
     if (ranked && ranked.length > 0) {
@@ -94,7 +96,7 @@ async function applyGeminiRanking(
       if (ordered.length > 0) return ordered.slice(0, limit);
     }
   } catch {
-    // Graceful fallback to DB/mock similarity order
+    // Graceful fallback
   }
 
   return candidates.slice(0, limit);
@@ -106,47 +108,39 @@ export async function getRelatedSongs(
   language?: string | null,
   limit = 5
 ): Promise<PublicSong[]> {
-  try {
-    const whereFilters = [];
-    if (category) whereFilters.push({ category });
-    if (language) whereFilters.push({ language });
+  const candidates = await withDbFallback(
+    async () => {
+      const whereFilters = [];
+      if (category) whereFilters.push({ category });
+      if (language) whereFilters.push({ language });
 
-    const songs = await prisma.song.findMany({
-      where: {
-        status: 'PUBLISHED',
-        NOT: { id: excludeId },
-        ...(whereFilters.length > 0 ? { OR: whereFilters } : {}),
-      },
-      take: Math.max(limit * 2, 12),
-      orderBy: { pageViews: 'desc' },
-    });
-    if (songs.length > 0) {
-      return applyGeminiRanking(
-        excludeId,
-        category,
-        language,
-        songs as unknown as PublicSong[],
-        limit
-      );
-    }
-  } catch {
-    // Fallback to mock data
-  }
+      const songs = await prisma.song.findMany({
+        where: {
+          status: 'PUBLISHED',
+          NOT: { id: excludeId },
+          ...(whereFilters.length > 0 ? { OR: whereFilters } : {}),
+        },
+        take: Math.max(limit * 2, 12),
+        orderBy: { pageViews: 'desc' },
+      });
+      return songs as unknown as PublicSong[];
+    },
+    () =>
+      mockSongs
+        .filter((s) => s.id !== excludeId)
+        .sort((a, b) => {
+          const aMatch =
+            (category && a.category === category ? 2 : 0) +
+            (language && a.language === language ? 1 : 0);
+          const bMatch =
+            (category && b.category === category ? 2 : 0) +
+            (language && b.language === language ? 1 : 0);
+          if (bMatch !== aMatch) return bMatch - aMatch;
+          return (b.pageViews ?? 0) - (a.pageViews ?? 0);
+        })
+  );
 
-  const fallback = mockSongs
-    .filter((s) => s.id !== excludeId)
-    .sort((a, b) => {
-      const aMatch =
-        (category && a.category === category ? 2 : 0) +
-        (language && a.language === language ? 1 : 0);
-      const bMatch =
-        (category && b.category === category ? 2 : 0) +
-        (language && b.language === language ? 1 : 0);
-      if (bMatch !== aMatch) return bMatch - aMatch;
-      return (b.pageViews ?? 0) - (a.pageViews ?? 0);
-    });
-
-  return applyGeminiRanking(excludeId, category, language, fallback, limit);
+  return applyGeminiRanking(excludeId, category, language, candidates, limit);
 }
 
 export async function getRelatedVideos(
@@ -155,48 +149,40 @@ export async function getRelatedVideos(
   language?: string | null,
   limit = 6
 ): Promise<PublicSong[]> {
-  try {
-    const whereFilters = [];
-    if (category) whereFilters.push({ category });
-    if (language) whereFilters.push({ language });
+  const candidates = await withDbFallback(
+    async () => {
+      const whereFilters = [];
+      if (category) whereFilters.push({ category });
+      if (language) whereFilters.push({ language });
 
-    const videos = await prisma.song.findMany({
-      where: {
-        status: 'PUBLISHED',
-        mp4Available: true,
-        NOT: { id: excludeId },
-        ...(whereFilters.length > 0 ? { OR: whereFilters } : {}),
-      },
-      take: Math.max(limit * 2, 12),
-      orderBy: { pageViews: 'desc' },
-    });
-    if (videos.length > 0) {
-      return applyGeminiRanking(
-        excludeId,
-        category,
-        language,
-        videos as unknown as PublicSong[],
-        limit
-      );
-    }
-  } catch {
-    // Fallback to mock data
-  }
+      const videos = await prisma.song.findMany({
+        where: {
+          status: 'PUBLISHED',
+          mp4Available: true,
+          NOT: { id: excludeId },
+          ...(whereFilters.length > 0 ? { OR: whereFilters } : {}),
+        },
+        take: Math.max(limit * 2, 12),
+        orderBy: { pageViews: 'desc' },
+      });
+      return videos as unknown as PublicSong[];
+    },
+    () =>
+      mockSongs
+        .filter((s) => s.id !== excludeId && (s.mp4Available || s.youtubeEmbedId))
+        .sort((a, b) => {
+          const aMatch =
+            (category && a.category === category ? 2 : 0) +
+            (language && a.language === language ? 1 : 0);
+          const bMatch =
+            (category && b.category === category ? 2 : 0) +
+            (language && b.language === language ? 1 : 0);
+          if (bMatch !== aMatch) return bMatch - aMatch;
+          return (b.pageViews ?? 0) - (a.pageViews ?? 0);
+        })
+  );
 
-  const fallback = mockSongs
-    .filter((s) => s.id !== excludeId && s.mp4Available)
-    .sort((a, b) => {
-      const aMatch =
-        (category && a.category === category ? 2 : 0) +
-        (language && a.language === language ? 1 : 0);
-      const bMatch =
-        (category && b.category === category ? 2 : 0) +
-        (language && b.language === language ? 1 : 0);
-      if (bMatch !== aMatch) return bMatch - aMatch;
-      return (b.pageViews ?? 0) - (a.pageViews ?? 0);
-    });
-
-  return applyGeminiRanking(excludeId, category, language, fallback, limit);
+  return applyGeminiRanking(excludeId, category, language, candidates, limit);
 }
 
 export function matchCategorySlug(song: PublicSong, slug: string): boolean {

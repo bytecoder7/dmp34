@@ -84,7 +84,12 @@ export default function DownloadButton({
         setState('idle');
       } else {
         setState('error');
-        setErrorMsg(err instanceof Error ? err.message : 'Download failed. Please try again.');
+        const rawMsg = err instanceof Error ? err.message : 'Download failed. Please try again.';
+        setErrorMsg(
+          url.includes('cdn.melodx.com')
+            ? 'This sample track uses a placeholder CDN URL (cdn.melodx.com). Update its media URL in Admin Panel or try one of the live CC0 tracks.'
+            : rawMsg
+        );
       }
     } finally {
       managerRef.current = null;

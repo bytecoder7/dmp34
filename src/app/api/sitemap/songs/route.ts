@@ -18,33 +18,35 @@ function escapeXml(value: string): string {
 }
 
 async function fetchSongs(): Promise<SongSitemapItem[]> {
-  try {
-    const { prisma } = await import('@/lib/db/prisma');
-    const songs = await prisma.song.findMany({
-      where: {
-        status: 'PUBLISHED',
-        mp3Available: true,
-        mp3Slug: { not: null },
-        mp3Url: { not: null },
-      },
-      select: { mp3Slug: true, updatedAt: true },
-      orderBy: { updatedAt: 'desc' },
-    });
+  const { prisma, withDbFallback } = await import('@/lib/db/prisma');
+  return withDbFallback(
+    async () => {
+      const songs = await prisma.song.findMany({
+        where: {
+          status: 'PUBLISHED',
+          mp3Available: true,
+          mp3Slug: { not: null },
+          mp3Url: { not: null },
+        },
+        select: { mp3Slug: true, updatedAt: true },
+        orderBy: { updatedAt: 'desc' },
+      });
 
-    return songs
-      .filter((s): s is { mp3Slug: string; updatedAt: Date } => Boolean(s.mp3Slug))
-      .map((s) => ({
-        mp3Slug: s.mp3Slug,
-        updatedAt: s.updatedAt.toISOString(),
-      }));
-  } catch {
-    return mockSongs
-      .filter((s) => s.mp3Available && s.mp3Slug && s.mp3Url)
-      .map((s) => ({
-        mp3Slug: s.mp3Slug,
-        updatedAt: s.updatedAt.toISOString(),
-      }));
-  }
+      return songs
+        .filter((s): s is { mp3Slug: string; updatedAt: Date } => Boolean(s.mp3Slug))
+        .map((s) => ({
+          mp3Slug: s.mp3Slug,
+          updatedAt: s.updatedAt.toISOString(),
+        }));
+    },
+    () =>
+      mockSongs
+        .filter((s) => s.mp3Available && s.mp3Slug && s.mp3Url)
+        .map((s) => ({
+          mp3Slug: s.mp3Slug,
+          updatedAt: s.updatedAt.toISOString(),
+        }))
+  );
 }
 
 export async function GET() {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Redis from 'ioredis';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs } from '@/lib/db/mock-data';
 
 export const dynamic = 'force-dynamic';
@@ -69,51 +69,50 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  let suggestions: SearchSuggestion[] = [];
-
-  try {
-    const rows = await prisma.song.findMany({
-      where: {
-        status: 'PUBLISHED',
-        OR: [
-          { title: { contains: q, mode: 'insensitive' } },
-          { artist: { contains: q, mode: 'insensitive' } },
-          { album: { contains: q, mode: 'insensitive' } },
-        ],
-      },
-      select: {
-        id: true,
-        title: true,
-        artist: true,
-        album: true,
-        mp3Slug: true,
-        mp4Slug: true,
-        thumbnail: true,
-      },
-      orderBy: { pageViews: 'desc' },
-      take: MAX_SUGGESTIONS,
-    });
-    suggestions = rows;
-  } catch {
-    const lower = q.toLowerCase();
-    suggestions = mockSongs
-      .filter(
-        (s) =>
-          s.title.toLowerCase().includes(lower) ||
-          s.artist.toLowerCase().includes(lower) ||
-          (s.album && s.album.toLowerCase().includes(lower))
-      )
-      .slice(0, MAX_SUGGESTIONS)
-      .map((s) => ({
-        id: s.id,
-        title: s.title,
-        artist: s.artist,
-        album: s.album ?? null,
-        mp3Slug: s.mp3Slug ?? null,
-        mp4Slug: s.mp4Slug ?? null,
-        thumbnail: s.thumbnail ?? null,
-      }));
-  }
+  const suggestions: SearchSuggestion[] = await withDbFallback(
+    async () =>
+      prisma.song.findMany({
+        where: {
+          status: 'PUBLISHED',
+          OR: [
+            { title: { contains: q, mode: 'insensitive' } },
+            { artist: { contains: q, mode: 'insensitive' } },
+            { album: { contains: q, mode: 'insensitive' } },
+          ],
+        },
+        select: {
+          id: true,
+          title: true,
+          artist: true,
+          album: true,
+          mp3Slug: true,
+          mp4Slug: true,
+          thumbnail: true,
+        },
+        orderBy: { pageViews: 'desc' },
+        take: MAX_SUGGESTIONS,
+      }),
+    () => {
+      const lower = q.toLowerCase();
+      return mockSongs
+        .filter(
+          (s) =>
+            s.title.toLowerCase().includes(lower) ||
+            s.artist.toLowerCase().includes(lower) ||
+            (s.album && s.album.toLowerCase().includes(lower))
+        )
+        .slice(0, MAX_SUGGESTIONS)
+        .map((s) => ({
+          id: s.id,
+          title: s.title,
+          artist: s.artist,
+          album: s.album ?? null,
+          mp3Slug: s.mp3Slug ?? null,
+          mp4Slug: s.mp4Slug ?? null,
+          thumbnail: s.thumbnail ?? null,
+        }));
+    }
+  );
 
   if (redis && redis.status === 'ready') {
     try {

@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Video, Music2, ArrowRight, Share2 } from 'lucide-react';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs } from '@/lib/db/mock-data';
 import {
   getSongByMp4Slug,
@@ -12,6 +11,7 @@ import {
 } from '@/lib/db/song-queries';
 import { slugify } from '@/lib/utils/slug';
 import { buildSongMetadata } from '@/lib/utils/seo';
+import SafeImage from '@/components/ui/SafeImage';
 import Breadcrumb from '@/components/layout/Breadcrumb';
 import StructuredData from '@/components/seo/StructuredData';
 import VideoCard from '@/components/video/VideoCard';
@@ -34,19 +34,21 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export async function generateStaticParams() {
-  try {
-    const songs = await prisma.song.findMany({
-      where: { status: 'PUBLISHED', mp4Available: true },
-      select: { mp4Slug: true },
-    });
-    return songs
-      .filter((s): s is { mp4Slug: string } => Boolean(s.mp4Slug))
-      .map((s) => ({ slug: s.mp4Slug }));
-  } catch {
-    return mockSongs
-      .filter((s) => s.mp4Available && s.mp4Slug)
-      .map((s) => ({ slug: s.mp4Slug! }));
-  }
+  return withDbFallback(
+    async () => {
+      const songs = await prisma.song.findMany({
+        where: { status: 'PUBLISHED', mp4Available: true },
+        select: { mp4Slug: true },
+      });
+      return songs
+        .filter((s): s is { mp4Slug: string } => Boolean(s.mp4Slug))
+        .map((s) => ({ slug: s.mp4Slug }));
+    },
+    () =>
+      mockSongs
+        .filter((s) => s.mp4Slug)
+        .map((s) => ({ slug: s.mp4Slug }))
+  );
 }
 
 export default async function VideoDetailPage({ params }: PageProps) {
@@ -115,7 +117,7 @@ export default async function VideoDetailPage({ params }: PageProps) {
               {song.h1Mp4 ?? `${song.title} by ${song.artist} MP4 Video Download`}
             </h1>
 
-            {/* YouTube Embed OR Thumbnail */}
+            {/* YouTube Embed OR Direct Video Player OR Thumbnail */}
             {song.youtubeEmbedId ? (
               <div className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-lg border border-border bg-black">
                 <iframe
@@ -123,18 +125,35 @@ export default async function VideoDetailPage({ params }: PageProps) {
                   title={`${song.title} – ${song.artist} Official Video`}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen
+                  loading="lazy"
                   className="absolute inset-0 w-full h-full"
                 />
               </div>
+            ) : song.mp4Available && song.mp4Url && song.mp4Url.toLowerCase().endsWith('.mp4') && !song.mp4Url.includes('cdn.melodx.com') ? (
+              <div className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-lg border border-border bg-black">
+                <video
+                  controls
+                  preload="metadata"
+                  poster={song.thumbnail ?? undefined}
+                  className="w-full h-full object-contain"
+                >
+                  <source src={song.mp4Url} type="video/mp4" />
+                </video>
+              </div>
             ) : song.thumbnail ? (
               <div className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-lg border border-border bg-muted">
-                <Image
+                <SafeImage
                   src={song.thumbnail}
                   alt={song.thumbnailAlt ?? `${song.title} – ${song.artist}`}
                   fill
                   className="object-cover"
                   priority
                   sizes="(max-width: 768px) 100vw, 66vw"
+                  fallback={
+                    <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-violet-500/20 to-indigo-500/20">
+                      <Video className="w-16 h-16 text-violet-500" />
+                    </div>
+                  }
                 />
               </div>
             ) : (
@@ -199,8 +218,21 @@ export default async function VideoDetailPage({ params }: PageProps) {
                 size="lg"
               />
             ) : (
-              <div className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-                MP4 download is currently unavailable for this video.
+              <div className="rounded-xl border border-violet-200 dark:border-violet-900 bg-violet-50/70 dark:bg-violet-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-sm text-foreground">
+                  <p className="font-semibold">Official YouTube Video Stream</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    YouTube videos stream via the embedded player above. Link an authorized CDN MP4 URL in the Admin Panel to enable direct file downloads.
+                  </p>
+                </div>
+                <Link
+                  href="/popular"
+                  prefetch={false}
+                  className="inline-flex items-center gap-1.5 shrink-0 px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold transition-colors"
+                >
+                  <Music2 className="w-3.5 h-3.5" />
+                  Free Downloads
+                </Link>
               </div>
             )}
 

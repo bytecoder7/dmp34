@@ -1,15 +1,17 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Disc3, Calendar, User } from 'lucide-react';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs } from '@/lib/db/mock-data';
 import { slugify } from '@/lib/utils/slug';
 import { buildSeoMeta } from '@/lib/utils/seo';
 import type { PublicSong } from '@/lib/db/song-queries';
+import SafeImage from '@/components/ui/SafeImage';
 import Breadcrumb from '@/components/layout/Breadcrumb';
 import SongGrid from '@/components/song/SongGrid';
+
+export const revalidate = 300;
 
 interface AlbumPageProps {
   params: { slug: string };
@@ -27,15 +29,14 @@ interface AlbumData {
 async function getAlbumData(slug: string): Promise<AlbumData | null> {
   const normalized = slug.toLowerCase();
 
-  let songs: PublicSong[];
-  try {
-    songs = (await prisma.song.findMany({
-      where: { status: 'PUBLISHED', album: { not: null } },
-      orderBy: { publishedAt: 'desc' },
-    })) as unknown as PublicSong[];
-  } catch {
-    songs = mockSongs;
-  }
+  const songs = await withDbFallback(
+    async () =>
+      (await prisma.song.findMany({
+        where: { status: 'PUBLISHED', album: { not: null } },
+        orderBy: { publishedAt: 'desc' },
+      })) as unknown as PublicSong[],
+    () => mockSongs
+  );
 
   const tracks = songs.filter((s) => s.album && slugify(s.album) === normalized);
   if (tracks.length === 0) return null;
@@ -82,13 +83,18 @@ export default async function AlbumPage({ params }: AlbumPageProps) {
       <section className="rounded-2xl border border-border bg-card p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-start gap-6 shadow-sm">
         <div className="relative w-36 h-36 sm:w-44 sm:h-44 rounded-2xl overflow-hidden bg-muted shrink-0 border border-border">
           {album.cover ? (
-            <Image
+            <SafeImage
               src={album.cover}
               alt={album.name}
               fill
               className="object-cover"
               priority
               sizes="176px"
+              fallback={
+                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-indigo-500/20 to-violet-500/20">
+                  <Disc3 className="w-14 h-14 text-indigo-500" />
+                </div>
+              }
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-indigo-500/20 to-violet-500/20">

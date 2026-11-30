@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import Redis from 'ioredis';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, isDatabaseConfigured } from '@/lib/db/prisma';
 import { isAllowedCdnUrl } from '@/lib/utils/validators';
 
 const RATE_LIMIT_MAX = 10;
@@ -126,6 +126,8 @@ function incrementDownloadCounterNonBlocking(
   id: string | null,
   url: string
 ) {
+  if (!isDatabaseConfigured()) return;
+
   const data =
     type === 'mp3'
       ? { mp3Downloads: { increment: 1 } }

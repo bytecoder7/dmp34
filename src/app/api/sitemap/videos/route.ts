@@ -18,33 +18,35 @@ function escapeXml(value: string): string {
 }
 
 async function fetchVideos(): Promise<VideoSitemapItem[]> {
-  try {
-    const { prisma } = await import('@/lib/db/prisma');
-    const videos = await prisma.song.findMany({
-      where: {
-        status: 'PUBLISHED',
-        mp4Available: true,
-        mp4Slug: { not: null },
-        mp4Url: { not: null },
-      },
-      select: { mp4Slug: true, updatedAt: true },
-      orderBy: { updatedAt: 'desc' },
-    });
+  const { prisma, withDbFallback } = await import('@/lib/db/prisma');
+  return withDbFallback(
+    async () => {
+      const videos = await prisma.song.findMany({
+        where: {
+          status: 'PUBLISHED',
+          mp4Available: true,
+          mp4Slug: { not: null },
+          mp4Url: { not: null },
+        },
+        select: { mp4Slug: true, updatedAt: true },
+        orderBy: { updatedAt: 'desc' },
+      });
 
-    return videos
-      .filter((v): v is { mp4Slug: string; updatedAt: Date } => Boolean(v.mp4Slug))
-      .map((v) => ({
-        mp4Slug: v.mp4Slug,
-        updatedAt: v.updatedAt.toISOString(),
-      }));
-  } catch {
-    return mockSongs
-      .filter((s) => s.mp4Available && s.mp4Slug && s.mp4Url)
-      .map((s) => ({
-        mp4Slug: s.mp4Slug,
-        updatedAt: s.updatedAt.toISOString(),
-      }));
-  }
+      return videos
+        .filter((v): v is { mp4Slug: string; updatedAt: Date } => Boolean(v.mp4Slug))
+        .map((v) => ({
+          mp4Slug: v.mp4Slug,
+          updatedAt: v.updatedAt.toISOString(),
+        }));
+    },
+    () =>
+      mockSongs
+        .filter((s) => s.mp4Available && s.mp4Slug && s.mp4Url)
+        .map((s) => ({
+          mp4Slug: s.mp4Slug,
+          updatedAt: s.updatedAt.toISOString(),
+        }))
+  );
 }
 
 export async function GET() {

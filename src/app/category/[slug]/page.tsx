@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { FileMusic } from 'lucide-react';
-import { prisma } from '@/lib/db/prisma';
+import { prisma, withDbFallback } from '@/lib/db/prisma';
 import { mockSongs, mockCategories } from '@/lib/db/mock-data';
 import {
   matchCategorySlug,
@@ -15,6 +15,7 @@ import SongGrid from '@/components/song/SongGrid';
 import Pagination from '@/components/content/Pagination';
 
 const PER_PAGE = 24;
+export const revalidate = 300;
 
 interface CategoryPageProps {
   params: { slug: string };
@@ -35,60 +36,63 @@ const EXTRA_CATEGORY_DESCRIPTIONS: Record<string, { name: string; description: s
 async function getCategoryData(slug: string, page: number) {
   const normalized = slug.toLowerCase();
 
-  try {
-    const category = await prisma.category.findUnique({ where: { slug: normalized } });
-    const allPublished = (await prisma.song.findMany({
-      where: { status: 'PUBLISHED' },
-      orderBy: { publishedAt: 'desc' },
-    })) as unknown as PublicSong[];
+  return withDbFallback(
+    async () => {
+      const category = await prisma.category.findUnique({ where: { slug: normalized } });
+      const allPublished = (await prisma.song.findMany({
+        where: { status: 'PUBLISHED' },
+        orderBy: { publishedAt: 'desc' },
+      })) as unknown as PublicSong[];
 
-    const matched = allPublished.filter(
-      (s) => s.categoryId === category?.id || matchCategorySlug(s, normalized)
-    );
+      const matched = allPublished.filter(
+        (s) => s.categoryId === category?.id || matchCategorySlug(s, normalized)
+      );
 
-    const mockMeta =
-      mockCategories.find((c) => c.slug === normalized) ??
-      EXTRA_CATEGORY_DESCRIPTIONS[normalized];
-    const meta = category ?? mockMeta;
-    if (!meta && matched.length === 0) return null;
+      const mockMeta =
+        mockCategories.find((c) => c.slug === normalized) ??
+        EXTRA_CATEGORY_DESCRIPTIONS[normalized];
+      const meta = category ?? mockMeta;
+      if (!meta && matched.length === 0) return null;
 
-    const name =
-      meta?.name ??
-      normalized
-        .split('-')
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ');
-    const description =
-      meta?.description ?? `Browse and download ${name} MP3 songs and MP4 videos on MelodX.`;
+      const name =
+        meta?.name ??
+        normalized
+          .split('-')
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(' ');
+      const description =
+        meta?.description ?? `Browse and download ${name} MP3 songs and MP4 videos on MelodX.`;
 
-    return {
-      name,
-      description,
-      ...paginate(matched, page, PER_PAGE),
-    };
-  } catch {
-    const matched = mockSongs.filter((s) => matchCategorySlug(s, normalized));
-    const meta =
-      mockCategories.find((c) => c.slug === normalized) ??
-      EXTRA_CATEGORY_DESCRIPTIONS[normalized];
+      return {
+        name,
+        description,
+        ...paginate(matched, page, PER_PAGE),
+      };
+    },
+    () => {
+      const matched = mockSongs.filter((s) => matchCategorySlug(s, normalized));
+      const meta =
+        mockCategories.find((c) => c.slug === normalized) ??
+        EXTRA_CATEGORY_DESCRIPTIONS[normalized];
 
-    if (!meta && matched.length === 0) return null;
+      if (!meta && matched.length === 0) return null;
 
-    const name =
-      meta?.name ??
-      normalized
-        .split('-')
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ');
-    const description =
-      meta?.description ?? `Browse and download ${name} MP3 songs and MP4 videos on MelodX.`;
+      const name =
+        meta?.name ??
+        normalized
+          .split('-')
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(' ');
+      const description =
+        meta?.description ?? `Browse and download ${name} MP3 songs and MP4 videos on MelodX.`;
 
-    return {
-      name,
-      description,
-      ...paginate(matched, page, PER_PAGE),
-    };
-  }
+      return {
+        name,
+        description,
+        ...paginate(matched, page, PER_PAGE),
+      };
+    }
+  );
 }
 
 export async function generateMetadata({ params, searchParams }: CategoryPageProps): Promise<Metadata> {
